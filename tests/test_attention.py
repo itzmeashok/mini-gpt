@@ -22,3 +22,15 @@ def test_above_diagonal_is_zero():
     model(torch.randn(2, T, 8))
     triu_mask = torch.triu(torch.ones(T, T), diagonal=1).bool()
     assert (model._weights[:, triu_mask] == 0).all()   
+
+def test_causality():
+    model = CausalSelfAttention(n_embd=8, d_k=4)
+    x = torch.randn(2, 5, 8)
+    out = model(x)
+
+    x2 = x.clone()
+    x2[0, 4] = torch.randn(8)  # perturb last token of batch 0
+    out2 = model(x2)
+
+    # positions 0–3 must be bit-identical
+    assert torch.equal(out[0, :4], out2[0, :4])
