@@ -3,9 +3,6 @@ name = "mini-gpt"
 version = "0.1.0"
 description = "Mini Gpt experiment"
 readme = "README.md"
-authors = [
-    { name = "Ashok Kumar Chandran", email = "itzmeashok@gmail.com" }
-]
 requires-python = ">=3.12"
 dependencies = [
     "torch",
