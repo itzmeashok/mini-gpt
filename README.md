@@ -9,7 +9,19 @@ This installs all dependencies including the dev group (pytest, pytest-asyncio).
 
 ## Run
 ```
-uv run attention
+uv run attention # the default choise is single_head
+uv run attention --type single_head
+uv run attention --type multi_head
+```
+Both print a forward pass on a random (2, 5, 8) tensor and verify:
+- output shape is correct ((B, T, d_k) single / (B, T, C) multi)
+- each attention row sums to 1
+- all above-diagonal weights are exactly 0
+- causality: perturbing a future token leaves earlier outputs unchanged
+
+### Single head output
+```
+uv run attention --type single_head
 input   (2, 5, 8)
 output  (2, 5, 4)
 weights (2, 5, 5)
@@ -31,11 +43,38 @@ tensor([0.], grad_fn=<Unique2Backward0>)
 causality: max |Δ| in positions 0–3 after perturbing pos 4:
   0.00e+00  (should be ~0)
 ```
-Prints a forward pass on a random (2, 5, 8) tensor and verifies:
-- output shape is (B, T, d_k)
-- each attention row sums to 1
-- all above-diagonal weights are exactly 0
-- causality: perturbing a future token leaves earlier outputs unchanged
+
+### Multi head output
+```
+uv run attention --type multi_head
+input   (2, 5, 8)
+output  (2, 5, 8)
+weights (2, 4, 5, 5)
+
+weights[0, 0] (batch 0, head 0):
+tensor([[1.0000, 0.0000, 0.0000, 0.0000, 0.0000],
+        [0.6160, 0.3840, 0.0000, 0.0000, 0.0000],
+        [0.2920, 0.3650, 0.3440, 0.0000, 0.0000],
+        [0.2200, 0.2610, 0.2430, 0.2760, 0.0000],
+        [0.1850, 0.1820, 0.2080, 0.2170, 0.2090]], grad_fn=<RoundBackward1>)
+
+row sums (should all be 1.0):
+tensor([[[1.0000, 1.0000, 1.0000, 1.0000, 1.0000],
+         [1.0000, 1.0000, 1.0000, 1.0000, 1.0000],
+         [1.0000, 1.0000, 1.0000, 1.0000, 1.0000],
+         [1.0000, 1.0000, 1.0000, 1.0000, 1.0000]],
+
+        [[1.0000, 1.0000, 1.0000, 1.0000, 1.0000],
+         [1.0000, 1.0000, 1.0000, 1.0000, 1.0000],
+         [1.0000, 1.0000, 1.0000, 1.0000, 1.0000],
+         [1.0000, 1.0000, 1.0000, 1.0000, 1.0000]]], grad_fn=<SumBackward1>)
+
+above-diagonal entries (should all be 0):
+tensor([0.], grad_fn=<Unique2Backward0>)
+
+causality: max |Δ| in positions 0–3 after perturbing pos 4:
+  0.00e+00  (should be ~0)
+```
 
 ## Tests
 ```bash
@@ -84,3 +123,17 @@ Row 1 is a blend: 0.330·[10,0] + 0.670·[0,10] = [3.30, 6.70]. Row 2 mixes all 
 | `K.transpose(-1, -2)` typo | Silently wrong when batch dim is present |
 | Hardcoding `d_k = n_embd` | Breaks when projection size differs from embedding size |
 | Building mask with `torch.triu` instead of `torch.tril` | Inverts causality — attends to the future |
+
+### How Multi-Head Works
+The embedding dimension C is split into h heads, each of width d_k = C/h:
+```
+x (B, T, C)
+  → Q, K, V projections: (B, T, C) each
+  → reshape: (B, T, C) → (B, h, T, d_k)
+  → scaled dot-product per head: (B, h, T, T)
+  → causal mask + softmax
+  → weighted sum: (B, h, T, d_k)
+  → concat heads: (B, h, T, d_k) → (B, T, C)
+  → output projection: (B, T, C)
+```
+All h heads run in parallel via batched matmuls — no Python loop. The output projection mixes information across heads.
