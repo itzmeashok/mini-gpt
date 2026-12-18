@@ -12,6 +12,7 @@ This installs all dependencies including the dev group (pytest, pytest-asyncio).
 uv run attention # the default choise is single_head
 uv run attention --type single_head
 uv run attention --type multi_head
+uv run block
 ```
 Both print a forward pass on a random (2, 5, 8) tensor and verify:
 - output shape is correct ((B, T, d_k) single / (B, T, C) multi)
@@ -137,3 +138,13 @@ x (B, T, C)
   → output projection: (B, T, C)
 ```
 All h heads run in parallel via batched matmuls — no Python loop. The output projection mixes information across heads.
+
+### Decoder Block
+
+Pre-norm: `x + attn(ln1(x))` then `x + mlp(ln2(x))`. The residual stream is always `(B, T, C)` — each sub-layer returns a correction, never a replacement. This is why blocks stack with zero glue code.
+
+**Why positional encoding?** Attention is permutation-equivariant: shuffle tokens in, shuffle outputs out. Adding `pos_emb[t]` before attention makes the same token id at position 0 and position 3 enter as different vectors, so Q/K/V differ and order becomes visible.
+
+**Pre-norm vs post-norm.** Pre-norm (`x + f(ln(x))`) keeps the identity path clean — gradients flow unobstructed through the residual. Post-norm (`ln(x + f(x))`) normalizes after the addition, which can distort the residual signal in deep stacks. We use pre-norm.
+
+**Attention vs MLP.** Attention moves information *between* tokens (cross-position). The MLP computes *per* token (same function applied independently to each position). Together they give the block both mixing and non-linear transformation.   

@@ -16,6 +16,7 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
 
 [project.scripts]
 attention = "mini_gpt.attention:main"
+block = "mini_gpt.block:main"
 
 [build-system]
 requires = ["hatchling"]
